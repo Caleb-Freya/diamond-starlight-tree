@@ -1,0 +1,8 @@
+# 避免把个人照片误提交到开源仓库
+photos/*
+!photos/manifest.json
+!photos/把你的照片拖进这里.txt
+
+.DS_Store
+Thumbs.db
+*.bak-*
