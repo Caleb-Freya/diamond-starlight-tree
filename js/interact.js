@@ -260,6 +260,10 @@ $('flipPhotoBtn').addEventListener('click', () => {
   if (polaroidCard.classList.contains('flipped')) flipToFront();
   else flipToBack();
 });
+$('fitPhotoBtn').addEventListener('click', () => {
+  const isContain = $('polaroidWindow').classList.toggle('fit-contain');
+  $('fitPhotoBtn').textContent = isContain ? '⤢ 满框铺满' : '⤢ 完整图';
+});
 $('flipBackBtn').addEventListener('click', (e) => { e.stopPropagation(); flipToFront(); });
 $('polaroidWindow').addEventListener('click', flipToBack);
 $('closePhotoBtn').addEventListener('click', closePolaroid);
