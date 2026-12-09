@@ -109,6 +109,10 @@ function triggerRain() {
 }
 $('rainBtn').addEventListener('click', triggerRain);
 $('quickRainBtn').addEventListener('click', triggerRain);
+$('santaBtn').addEventListener('click', () => {
+  app.triggerSanta();
+  showToast('圣诞老人驾着星光雪橇飞来洒礼物啦 🎅');
+});
 
 let photosShown = true;
 $('togglePhotosBtn').addEventListener('click', () => {
