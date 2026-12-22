@@ -185,7 +185,7 @@ function createGiftTexture(boxHex, ribbonHex) {
   return tex;
 }
 
-export function createSantaSystem(scene, emitBurstFn) {
+export function createSantaSystem(scene, emitBurstFn, camera) {
   const santaGroup = new THREE.Group();
   scene.add(santaGroup);
 
@@ -211,13 +211,54 @@ export function createSantaSystem(scene, emitBurstFn) {
   let flying = false;
   let flyT = 0;
   let dropTimer = 0;
-  let autoCooldown = 16.0; // 开场落定后不久自动飞过一次，之后每隔 ~28 秒飞过一次
+  const FLIGHT_Z = -12.5;
+  const FLIGHT_Y = 9.2;
+  const FLIGHT_ARC = 3.8;
+  const FIRST_AUTO_DELAY = 16.0; // 开场后约 16 秒首次自动巡航
+  const AUTO_COOLDOWN = 28.0;    // 每次飞完后约 28 秒再次巡航
+  let autoCooldown = FIRST_AUTO_DELAY;
+  let flightSpan = 28;
+  const flightProbe = new THREE.Vector3();
+
+  // 按当前镜头（含手机竖屏拉远后的镜头）计算航线半宽，保证雪橇能完整穿过可见夜空
+  function getFlightSpan() {
+    if (!camera) {
+      return window.innerWidth <= 720 && window.innerHeight > window.innerWidth ? 14 : 28;
+    }
+    camera.updateMatrixWorld();
+    flightProbe.set(1, FLIGHT_Y, FLIGHT_Z).project(camera);
+    const halfWidth = 1 / Math.max(0.02, Math.abs(flightProbe.x));
+    return Math.max(9, Math.min(30, halfWidth * 1.12));
+  }
 
   function launchSanta() {
+    if (flying) return false;
     flying = true;
     flyT = 0;
     dropTimer = 0;
+    autoCooldown = AUTO_COOLDOWN;
+    flightSpan = getFlightSpan();
     sleighSprite.visible = true;
+    return true;
+  }
+
+  function clearGifts() {
+    for (let i = gifts.length - 1; i >= 0; i--) {
+      santaGroup.remove(gifts[i].sp);
+      gifts[i].sp.material.dispose();
+    }
+    gifts.length = 0;
+  }
+
+  function reset() {
+    flying = false;
+    flyT = 0;
+    dropTimer = 0;
+    autoCooldown = FIRST_AUTO_DELAY;
+    flightSpan = 28;
+    sleighSprite.visible = false;
+    sleighMat.opacity = 0;
+    clearGifts();
   }
 
   function spawnGift(x, y, z) {
@@ -244,18 +285,18 @@ export function createSantaSystem(scene, emitBurstFn) {
       autoCooldown -= dt;
       if (autoCooldown <= 0) {
         launchSanta();
-        autoCooldown = 28.0;
       }
     } else {
       flyT += dt * 0.11; // 约 9 秒优雅从左飞到右穿过圣诞树后方夜空
       if (flyT >= 1.0) {
         flying = false;
         sleighSprite.visible = false;
+        sleighMat.opacity = 0;
       } else {
         // 位于圣诞树后方深空（z = -12.5），优雅弧线飞过，绝不挡树！
-        const x = -28 + flyT * 56;
-        const y = 9.2 + Math.sin(flyT * Math.PI) * 3.8 + Math.sin(elapsed * 2.4) * 0.28;
-        const z = -12.5;
+        const x = -flightSpan + flyT * flightSpan * 2;
+        const y = FLIGHT_Y + Math.sin(flyT * Math.PI) * FLIGHT_ARC + Math.sin(elapsed * 2.4) * 0.28;
+        const z = FLIGHT_Z;
         sleighSprite.position.set(x, y, z);
         const edgeFade = Math.sin(Math.min(1, flyT) * Math.PI);
         sleighMat.opacity = Math.min(0.92, edgeFade * 2.4);
@@ -289,5 +330,5 @@ export function createSantaSystem(scene, emitBurstFn) {
     sleighMat.color.set(th.starTint);
   }
 
-  return { launchSanta, update, setTheme };
+  return { launchSanta, update, setTheme, reset, isFlying: () => flying };
 }

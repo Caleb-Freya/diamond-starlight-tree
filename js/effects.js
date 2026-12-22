@@ -59,7 +59,7 @@ const RAINBOW_FIREWORKS = [
   },
 ];
 
-// 右滑「地起极光星潮升空」梦幻极光流光色盘
+// 「极光星潮升空」梦幻极光流光色盘
 const AURORA_COLORS = ['#6ef7d8', '#68c8ff', '#b99cff', '#ff9ed8', '#e8f9ff', '#ffffff'];
 
 function createSparkPool(parent, maxCount, dpr) {
@@ -170,16 +170,24 @@ export function createStarEffects(root, scene, starTex) {
     if (emitNow) emitSparkBurst(x, y, z, 11, 1.05, 0.25);
   }
 
-  // 2. 单指左滑：天降「碎钻银河流星雨」（星沙长尾）
+  // 2. 钻石银河雨：天降「碎钻银河流星雨」（星沙长尾）
   const METEOR_COUNT = 26;
+  const isPhonePortrait = () => window.innerWidth <= 720 && window.innerHeight > window.innerWidth;
   const meteors = Array.from({ length: METEOR_COUNT }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, active: false, wait: 0 }));
   const rainPool = createSparkPool(scene, 3600, dpr);
   let rainRemaining = 0;
 
   function respawnMeteor(m, staggered = false) {
-    m.x = -8 + Math.random() * 34; m.y = 14 + Math.random() * 14; m.z = -14 + Math.random() * 22;
+    if (isPhonePortrait()) {
+      // 竖屏可见宽度很窄：把星雨起点收进画面，避免大部分落雨在画外
+      m.x = -2 + Math.random() * 10;
+      m.y = 12 + Math.random() * 10;
+      m.z = -6 + Math.random() * 8;
+    } else {
+      m.x = -8 + Math.random() * 34; m.y = 14 + Math.random() * 14; m.z = -14 + Math.random() * 22;
+    }
     const sp = 0.72 + Math.random() * 0.55;
-    m.vx = -6.2 * sp; m.vy = -8.6 * sp;
+    m.vx = (isPhonePortrait() ? -4.6 : -6.2) * sp; m.vy = -8.6 * sp;
     m.wait = staggered ? Math.random() * 2.4 : Math.random() * 0.5;
     m.active = true;
   }
@@ -187,8 +195,13 @@ export function createStarEffects(root, scene, starTex) {
     rainRemaining = Math.max(rainRemaining, duration);
     meteors.forEach((m) => { if (!m.active) respawnMeteor(m, true); });
   }
+  function stopDiamondRain() {
+    rainRemaining = 0;
+    meteors.forEach((m) => { m.active = false; m.wait = 0; });
+    rainPool.clear();
+  }
 
-  // 3. 单指右滑：地起「极光星潮升空」（24 股璀璨极光碎钻螺旋扶摇直上夜空，与左滑天地对偶！）
+  // 3. 极光星潮：地起「极光星潮升空」（24 股璀璨极光碎钻螺旋扶摇直上夜空）
   const STREAM_COUNT = 24;
   const streams = Array.from({ length: STREAM_COUNT }, () => ({
     angle: 0, radius: 7, y: TREE_BASE_Y, vy: 5.5, omega: 0.9, colorIdx: 0, active: false, wait: 0,
@@ -218,8 +231,14 @@ export function createStarEffects(root, scene, starTex) {
     let o = customOrigin;
     if (!o) {
       fwSideToggle = -fwSideToggle;
-      const sideX = fwSideToggle * (10.2 + Math.random() * 6.2);
-      o = new THREE.Vector3(sideX, 4.6 + Math.random() * 7.0, -4.5 + Math.random() * 5.5);
+      if (isPhonePortrait()) {
+        // 竖屏横向视野只有约 ±7 个世界单位，按桌面坐标会把烟花全放到画外
+        const sideX = fwSideToggle * (3.5 + Math.random() * 1.3);
+        o = new THREE.Vector3(sideX, 7.8 + Math.random() * 2.8, -3 + Math.random() * 4.5);
+      } else {
+        const sideX = fwSideToggle * (10.2 + Math.random() * 6.2);
+        o = new THREE.Vector3(sideX, 4.6 + Math.random() * 7.0, -4.5 + Math.random() * 5.5);
+      }
     }
     const pal = RAINBOW_FIREWORKS[Math.floor(Math.random() * RAINBOW_FIREWORKS.length)];
 
@@ -255,6 +274,7 @@ export function createStarEffects(root, scene, starTex) {
       );
     }
   }
+  function clearFireworks() { fwPool.clear(); }
 
   // 5. 许愿流星
   const wishMeteors = [];
@@ -355,7 +375,7 @@ export function createStarEffects(root, scene, starTex) {
 
   return {
     resetTrail, updateLeadStar, emitSparkBurst,
-    triggerDiamondRain, triggerAuroraRise, spawnFirework, launchWishStar,
+    triggerDiamondRain, stopDiamondRain, triggerAuroraRise, spawnFirework, clearFireworks, launchWishStar,
     updateTransients, setEffectTheme,
   };
 }

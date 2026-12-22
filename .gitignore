@@ -3,6 +3,20 @@ photos/*
 !photos/manifest.json
 !photos/把你的照片拖进这里.txt
 
+# 本机个人配置与运行状态（不要提交）
+greeting.json
+greeting-links.json
+last-tunnel-url.txt
+
+# 构建产物 / 生成文件
+/DiamondStarlightTree.exe
+vendor/mediapipe/hand_landmarker.task.gz
+*.log
+
+# 本地隧道工具（体积较大，按需自备，详见 tools/tunnel/README.md）
+tools/tunnel/tmole.exe
+tools/tunnel/proxies.txt
+
 .DS_Store
 Thumbs.db
 *.bak-*

@@ -16,23 +16,60 @@ function openDB() {
   });
 }
 
+// 把上传原图压成 1280px JPEG 缩略图。逐张 await，绝不做 Promise.all 并发解码。
+async function makeUploadThumb(blob) {
+  try {
+    const src = URL.createObjectURL(blob);
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = src;
+    });
+    const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    img.src = '';
+    URL.revokeObjectURL(src);
+    const out = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    return out || null;
+  } catch { return null; }
+}
+
 export async function loadUploadedPhotos() {
   try {
     const db = await openDB();
-    return await new Promise((resolve) => {
+    const rows = await new Promise((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const req = tx.objectStore(STORE_NAME).getAll();
       req.onsuccess = () => {
-        const rows = (req.result || []).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
-        resolve(rows.map((r) => ({
-          id: r.id,
-          title: r.title,
-          url: URL.createObjectURL(r.blob),
-          source: 'upload',
-        })));
+        resolve((req.result || []).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0)));
       };
       req.onerror = () => resolve([]);
     });
+    // 老数据（以及刚上传的原图）逐张压缩后写回 IndexedDB；以后加载直接是小图。
+    const list = [];
+    for (const r of rows) {
+      let blob = r.blob;
+      if (!r.thumb) {
+        const small = await makeUploadThumb(r.blob);
+        if (small) {
+          blob = small;
+          try {
+            await new Promise((resolve) => {
+              const tx = db.transaction(STORE_NAME, 'readwrite');
+              tx.objectStore(STORE_NAME).put({ ...r, blob: small, thumb: true });
+              tx.oncomplete = resolve;
+              tx.onerror = resolve;
+            });
+          } catch {}
+        }
+      }
+      list.push({ id: r.id, title: r.title, url: URL.createObjectURL(blob), source: 'upload' });
+    }
+    return list;
   } catch {
     return [];
   }

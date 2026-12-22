@@ -14,8 +14,9 @@ import {
 import {
   createGossamerVeil, createDiamondPolaris, createFallingDiamonds,
 } from './veil.js';
-import { createStarEffects } from './effects.js';
-import { createSantaSystem } from './santa.js';
+import { createStarEffects } from './effects.js?v=20261221a';
+import { createTreeOrnaments } from './treeOrnaments.js';
+import { createSantaSystem } from './santa.js?v=20261221a';
 
 const TREE_COUNT = 36000;
 const SEA_COUNT = 38000;
@@ -31,8 +32,15 @@ export function createStarlightScene(container, onPhotoClick) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#040b1e');
   scene.fog = new THREE.FogExp2('#040b1e', 0.011);
+
+  // 手机竖屏：把镜头拉远，给顶部代码块和底部祝福文字留出独立空间，避免文字压在圣诞树上
+  const getViewportFitZoom = () => {
+    if (window.innerWidth > 720 || window.innerHeight <= window.innerWidth) return 30.2;
+    return window.innerHeight < 740 ? 52 : 45;
+  };
+  let fitZoom = getViewportFitZoom();
   const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 220);
-  camera.position.set(0, 7.2, 30.2);
+  camera.position.set(0, 7.2 * (fitZoom / 30.2), fitZoom);
   camera.lookAt(0, 2.45, 0);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -55,7 +63,16 @@ export function createStarlightScene(container, onPhotoClick) {
   const veil = createGossamerVeil(root);
   const polaris = createDiamondPolaris(root, starTex);
   const diamondSnow = createFallingDiamonds(scene);
-  const santa = createSantaSystem(scene, null);
+  const treeOrnaments = createTreeOrnaments(root);
+  // 圣诞老人雪橇的碎钻火花由 root 内的粒子池承载：先把场景世界坐标换算成 root 局部坐标
+  const santaBurstPos = new THREE.Vector3();
+  function emitSantaBurst(x, y, z, count, speedMul, upward) {
+    root.updateMatrixWorld();
+    santaBurstPos.set(x, y, z);
+    root.worldToLocal(santaBurstPos);
+    effects.emitSparkBurst(santaBurstPos.x, santaBurstPos.y, santaBurstPos.z, count, speedMul, upward);
+  }
+  const santa = createSantaSystem(scene, emitSantaBurst, camera);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
   // 1. 脚下浩瀚螺旋银河涟漪星海（38000 颗细沙，慢慢旋转绽开）
@@ -203,10 +220,16 @@ export function createStarlightScene(container, onPhotoClick) {
 
   // 主题、形态与开场导演状态机
   let activeTheme = 'silver', activeShape = 'tree', introTime = 0, introLandedBurst = false;
+  let started = false;
+  let autoRainEnabled = true, autoFireworkEnabled = true;
+  let autoRainTimer = 0, autoFireworkTimer = 0;
+  let renderPaused = false;
 
   function replayIntro() {
     introTime = 0;
     introLandedBurst = false;
+    autoRainTimer = 0;
+    autoFireworkTimer = 0;
     treeMat.uniforms.uGrow.value = 0;
     treeMat.uniforms.uSweep.value = 0;
     seaMat.uniforms.uSeaReveal.value = 0;
@@ -215,8 +238,16 @@ export function createStarlightScene(container, onPhotoClick) {
     ribbonGeo2.setDrawRange(0, 0);
     veil.update(0, 0);
     effects.resetTrail();
+    santa.reset();
     photoGroup.children.forEach((cg) => cg.scale.setScalar(0.001));
     if (activeShape !== 'tree') setShape('tree');
+  }
+
+  // 开场遮罩「点亮这颗星」：用户点按钮之前保持开场静止
+  function startShow() {
+    if (started) return;
+    started = true;
+    replayIntro();
   }
 
   function setTheme(key) {
@@ -269,6 +300,7 @@ export function createStarlightScene(container, onPhotoClick) {
     ribbon2.visible = isTree;
     veil.group.visible = isTree;
     polaris.group.visible = isTree;
+    treeOrnaments.points.visible = isTree;
     if (!isTree && introTime < LEAD_END) {
       introTime = LEAD_END + 1.5;
       treeMat.uniforms.uGrow.value = 1;
@@ -279,6 +311,23 @@ export function createStarlightScene(container, onPhotoClick) {
 
   function setPhotosVisible(v) { photosVisible = v; photoGroup.visible = v; }
   function setPhotoHiddenIndex(idx) { hiddenPhotoIdx = idx; }
+
+  // 圣诞树点亮完成后自动循环的钻石银河雨 / 盛大五彩烟花（可在控制台单独关闭）
+  function setAutoRain(on) {
+    autoRainEnabled = !!on;
+    autoRainTimer = 0;
+    if (!autoRainEnabled) effects.stopDiamondRain();
+  }
+  function setAutoFirework(on) {
+    autoFireworkEnabled = !!on;
+    autoFireworkTimer = 0;
+    if (!autoFireworkEnabled) effects.clearFireworks();
+  }
+  function fireworkVolley() {
+    effects.spawnFirework();
+    setTimeout(() => { if (autoFireworkEnabled) effects.spawnFirework(); }, 280);
+    setTimeout(() => { if (autoFireworkEnabled) effects.spawnFirework(); }, 600);
+  }
 
   // 算出树上第 idx 张照片在屏幕中心坐标系下的实时偏移像素（供 360° 旋飞出入使用）
   const projVec = new THREE.Vector3();
@@ -299,7 +348,7 @@ export function createStarlightScene(container, onPhotoClick) {
 
   const ctrl = {
     rotY: 0, rotX: 0.02, targetRotY: 0, targetRotX: 0.02,
-    zoom: 30.2, targetZoom: 30.2, autoSpin: true,
+    zoom: fitZoom, targetZoom: fitZoom, autoSpin: true,
     beat: 0, bass: 0, mid: 0, treble: 0,
   };
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
@@ -321,6 +370,11 @@ export function createStarlightScene(container, onPhotoClick) {
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer.setSize(window.innerWidth, window.innerHeight);
+    const nextFitZoom = getViewportFitZoom();
+    if (nextFitZoom !== fitZoom) {
+      fitZoom = nextFitZoom;
+      ctrl.targetZoom = nextFitZoom;
+    }
   });
 
   const invRootQuat = new THREE.Quaternion();
@@ -328,9 +382,10 @@ export function createStarlightScene(container, onPhotoClick) {
 
   function animate() {
     requestAnimationFrame(animate);
+    if (renderPaused) return;
     const dt = Math.min(clock.getDelta(), 0.05);
     const elapsed = clock.elapsedTime;
-    introTime += dt;
+    if (started) introTime += dt;
 
     treeMat.uniforms.uTime.value = elapsed;
     treeMat.uniforms.uBeat.value = ctrl.beat;
@@ -376,6 +431,8 @@ export function createStarlightScene(container, onPhotoClick) {
     }
 
     veil.update(elapsed, grow);
+    treeOrnaments.mat.uniforms.uTime.value = elapsed;
+    treeOrnaments.mat.uniforms.uGrow.value = grow;
 
     // 缓缓优雅自转
     if (ctrl.autoSpin) ctrl.targetRotY += dt * (introTime < LEAD_END ? 0.12 : 0.16);
@@ -409,7 +466,23 @@ export function createStarlightScene(container, onPhotoClick) {
     });
 
     diamondSnow.update(dt, elapsed);
-    santa.update(dt, elapsed);
+    if (started) santa.update(dt, elapsed);
+    if (started && introTime > LEAD_END + 0.35) {
+      if (autoRainEnabled) {
+        autoRainTimer -= dt;
+        if (autoRainTimer <= 0) {
+          effects.triggerDiamondRain(8.0);
+          autoRainTimer = 5.6;
+        }
+      }
+      if (autoFireworkEnabled) {
+        autoFireworkTimer -= dt;
+        if (autoFireworkTimer <= 0) {
+          fireworkVolley();
+          autoFireworkTimer = 2.8;
+        }
+      }
+    }
     effects.updateTransients(dt, elapsed);
     composer.render();
   }
@@ -417,8 +490,14 @@ export function createStarlightScene(container, onPhotoClick) {
 
   return {
     setTheme, setShape, setPhotosVisible, setPhotoHiddenIndex, getPhotoScreenOffset, replayIntro, rebuildPhotos,
-    triggerDiamondRain: () => effects.triggerDiamondRain(8.0),
+    startShow,
+    setAutoRain, setAutoFirework,
+    hasStarted: () => started,
+    getIntroTime: () => introTime,
+    setRenderPaused: (paused) => { renderPaused = !!paused; },
     triggerSanta: () => santa.launchSanta(),
+    triggerDiamondRain: () => effects.triggerDiamondRain(8.0),
+    triggerAuroraRise: () => effects.triggerAuroraRise(7.5),
     spawnFirework: () => effects.spawnFirework(),
     launchWishStar: () => effects.launchWishStar(activeTheme),
     hitTestPhoto, ctrl,
